@@ -144,36 +144,18 @@ pub fn lerp_ramp(ramp: &[Rgb], i: f64) -> Rgb {
     mix(c0, c1, t)
 }
 
-/// EXPERIMENT knob for bench/: BEAR_VIZ_FIRE_LEVELS=<n> quantizes fire heat.
-/// 0 keeps the continuous look.
-fn fire_levels() -> usize {
-    static L: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *L.get_or_init(|| {
-        std::env::var("BEAR_VIZ_FIRE_LEVELS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0)
-    })
-}
-
+/// Continuous, by decision (2026-12-09). Quantizing heat to 10-24 levels cut
+/// campfire's terminal traffic 42-72% - the fire changes in about 81% of cells
+/// every frame, so a diff has nothing to skip there - but at terminal cell size
+/// the flame posterizes into flat blocks with hard step edges. Campfire already
+/// went 19.5% -> 5.8% foot CPU from the diffed present(), and the look is worth
+/// more than the last point. Numbers in bench/README.md; the knob itself is
+/// git log 518ff7c if anyone wants to revisit it.
 pub fn fire_color(heat: f64) -> Rgb {
     if heat <= 0.004 {
         return NIGHT;
     }
-    let mut heat = heat.min(1.0);
-    let levels = fire_levels();
-    if levels > 1 {
-        let n = (levels - 1) as f64;
-        // floor keeps the fire from brightening: FIRE_RAMP is steep near the
-        // top, so round() lands high more often than it lands low (Jensen).
-        let floor = std::env::var("BEAR_VIZ_FIRE_FLOOR").is_ok();
-        heat = if floor {
-            (heat * n).floor() / n
-        } else {
-            (heat * n).round() / n
-        };
-    }
-    lerp_ramp(&FIRE_RAMP, 0.08 + 0.92 * heat)
+    lerp_ramp(&FIRE_RAMP, 0.08 + 0.92 * heat.min(1.0))
 }
 
 pub struct PaletteWash {
