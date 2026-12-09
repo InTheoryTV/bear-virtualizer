@@ -1,0 +1,11 @@
+[package]
+name = "bear-virtualizer-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Sidecar Rust port of Bear Radio's terminal visualizer. Not wired into SomaFM."
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+codegen-units = 1
