@@ -164,7 +164,14 @@ pub fn fire_color(heat: f64) -> Rgb {
     let levels = fire_levels();
     if levels > 1 {
         let n = (levels - 1) as f64;
-        heat = (heat * n).round() / n;
+        // floor keeps the fire from brightening: FIRE_RAMP is steep near the
+        // top, so round() lands high more often than it lands low (Jensen).
+        let floor = std::env::var("BEAR_VIZ_FIRE_FLOOR").is_ok();
+        heat = if floor {
+            (heat * n).floor() / n
+        } else {
+            (heat * n).round() / n
+        };
     }
     lerp_ramp(&FIRE_RAMP, 0.08 + 0.92 * heat)
 }

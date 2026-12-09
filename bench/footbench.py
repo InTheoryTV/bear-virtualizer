@@ -26,6 +26,11 @@ CLK = os.sysconf("SC_CLK_TCK")
 APP_ID = "bear-virt-bench"
 
 
+def children(pid: int) -> list[int]:
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True)
+    return [int(x) for x in out.stdout.split()]
+
+
 def jiffies(pid: int) -> int | None:
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
@@ -52,6 +57,8 @@ def main() -> int:
     ap.add_argument("mode")
     ap.add_argument("--seconds", type=float, default=15.0)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--real-cava", action="store_true",
+                    help="use the installed cava (live audio) instead of bench/bin/cava")
     ap.add_argument("--cols", type=int, default=100)
     ap.add_argument("--rows", type=int, default=36)
     args = ap.parse_args()
@@ -70,12 +77,10 @@ def main() -> int:
             shutil.copy(src, state)
 
     env = dict(os.environ)
-    env.update(
-        HOME=home,
-        XDG_RUNTIME_DIR=runtime,
-        BEAR_VIZ_SEED=str(args.seed),
-        PATH=os.path.join(BENCH, "bin") + os.pathsep + env.get("PATH", ""),
-    )
+    env.update(HOME=home, XDG_RUNTIME_DIR=runtime, BEAR_VIZ_SEED=str(args.seed))
+    if not args.real_cava:
+        # bench/bin/cava shadows the real one: same protocol, replayable, silent
+        env["PATH"] = os.path.join(BENCH, "bin") + os.pathsep + env.get("PATH", "")
     # foot itself must keep the real HOME (theme include) and the real
     # XDG_RUNTIME_DIR (the Wayland socket). Only the viz gets the sandbox.
     inner = (
@@ -113,11 +118,21 @@ def main() -> int:
 
     time.sleep(1.5)  # let startup and the first palette settle
     ft = proc.pid
+    def kids_cpu(pids: list[int]) -> float:
+        total = 0.0
+        for p in pids:
+            j = jiffies(p)
+            total += j if j else 0
+        return total
+
+    kids = children(viz)  # cava (real or stub) is a child of the viz
+    k0 = kids_cpu(kids)
     v0, f0, w0 = jiffies(viz), jiffies(ft) if ft else 0, wbytes(viz)
     t0 = time.perf_counter()
     time.sleep(args.seconds)
     wall = time.perf_counter() - t0
     v1, f1, w1 = jiffies(viz), jiffies(ft) if ft else 0, wbytes(viz)
+    k1 = kids_cpu(kids)
 
     os.kill(viz, signal.SIGTERM)
     try:
@@ -133,6 +148,7 @@ def main() -> int:
                 "mode": args.mode,
                 "foot": ft,
                 "viz_cpu_pct": round((v1 - v0) / CLK / wall * 100, 2),
+                "cava_cpu_pct": round((k1 - k0) / CLK / wall * 100, 2),
                 "foot_cpu_pct": round((f1 - f0) / CLK / wall * 100, 2) if ft else None,
                 "pty_kib_s": round((w1 - w0) / 1024 / wall, 1),
             }
