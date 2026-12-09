@@ -1,0 +1,5 @@
+{"mode": "bars", "cols": 100, "rows": 36, "seconds": 4.0, "cells": 3600, "cpu_pct": 2.5, "cpu_s": 0.1, "bytes_total": 2880628, "bytes_per_frame": 24005, "sgr_per_frame": 1167.7, "exited": true, "signal": 0}
+{"mode": "campfire", "cols": 100, "rows": 36, "seconds": 4.0, "cells": 3600, "cpu_pct": 3.1, "cpu_s": 0.12, "bytes_total": 2674070, "bytes_per_frame": 22284, "sgr_per_frame": 1173.3, "exited": true, "signal": 0}
+{"mode": "board", "cols": 100, "rows": 36, "seconds": 4.0, "cells": 3600, "cpu_pct": 4.5, "cpu_s": 0.18, "bytes_total": 3802651, "bytes_per_frame": 31689, "sgr_per_frame": 1335.7, "exited": true, "signal": 0}
+{"mode": "beams", "cols": 100, "rows": 36, "seconds": 4.0, "cells": 3600, "cpu_pct": 2.2, "cpu_s": 0.09, "bytes_total": 1078324, "bytes_per_frame": 8986, "sgr_per_frame": 363.8, "exited": true, "signal": 0}
+{"mode": "tron", "cols": 100, "rows": 36, "seconds": 4.0, "cells": 3600, "cpu_pct": 2.5, "cpu_s": 0.1, "bytes_total": 2317679, "bytes_per_frame": 19314, "sgr_per_frame": 1029.2, "exited": true, "signal": 0}

@@ -13,7 +13,6 @@ use std::io::{self, Read, Write};
 use std::os::unix::io::AsRawFd;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use bars::draw_bars;
 use beams::Beams;
@@ -116,18 +115,18 @@ fn main() {
     tron.resize(cols, rows);
 
     let frame_n = BARS * 2;
-    let mut blob = vec![0u8; frame_n];
-    let running = Arc::new(AtomicBool::new(true));
+    let mut tmp = [0u8; 4096];
+    let mut acc: Vec<u8> = Vec::with_capacity(frame_n * 8);
+    let mut bars = [0.0f64; BARS];
 
     let mut exit_code = 0;
-    loop {
+    'main: loop {
         if STOP.load(Ordering::Relaxed) {
             break;
         }
         if MODE_RELOAD.swap(false, Ordering::Relaxed) {
             mode = read_mode();
-            let _ = io::stdout().write_all(b"\x1b[2J");
-            let _ = io::stdout().flush();
+            frame.clear();
         }
         if fd_ready(0, 0) {
             match read_key(0) {
@@ -135,23 +134,50 @@ fn main() {
                 Key::IgnoreCsi | Key::None => {}
             }
         }
+        // cava pushes one raw frame every 1/framerate. Wait for one, then drain
+        // whatever else has queued and keep only the newest complete frame.
+        // Writing to foot blocks while foot is mid-repaint, so the backlog is
+        // what makes a laggy stretch get worse: replaying stale frames one by
+        // one spends the next second drawing audio that already happened.
         if !fd_ready(cava_fd, 50_000) {
             if cava.try_wait().ok().flatten().is_some() {
                 break;
             }
             continue;
         }
-        match cava_out.read_exact(&mut blob) {
-            Ok(()) => {}
-            Err(_) => {
-                exit_code = 1;
+        let mut fresh = false;
+        loop {
+            match cava_out.read(&mut tmp) {
+                Ok(0) => {
+                    exit_code = 1;
+                    break 'main;
+                }
+                Ok(n) => {
+                    acc.extend_from_slice(&tmp[..n]);
+                    if acc.len() >= frame_n {
+                        let whole = (acc.len() / frame_n) * frame_n;
+                        let newest = whole - frame_n;
+                        for i in 0..BARS {
+                            let v = u16::from_le_bytes([acc[newest + i * 2], acc[newest + i * 2 + 1]])
+                                as f64;
+                            bars[i] = (v / 65535.0).min(1.0).powf(0.7);
+                        }
+                        acc.drain(..whole);
+                        fresh = true;
+                    }
+                }
+                Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => {
+                    exit_code = 1;
+                    break 'main;
+                }
+            }
+            if !fd_ready(cava_fd, 0) {
                 break;
             }
         }
-        let mut bars = [0.0f64; BARS];
-        for i in 0..BARS {
-            let v = u16::from_le_bytes([blob[i * 2], blob[i * 2 + 1]]) as f64;
-            bars[i] = (v / 65535.0).min(1.0).powf(0.7);
+        if !fresh {
+            continue;
         }
         let (ncols, nrows) = term_size();
         if ncols != cols || nrows != rows {
@@ -161,7 +187,7 @@ fn main() {
             board.resize(cols, rows);
             beams.resize(cols, rows);
             tron.resize(cols, rows);
-            let _ = io::stdout().write_all(b"\x1b[2J");
+            frame.clear();
         }
         match mode {
             "campfire" => {
@@ -189,6 +215,5 @@ fn main() {
     let _ = cava.wait();
     alt_off();
     clear_pid();
-    let _ = running;
     std::process::exit(exit_code);
 }

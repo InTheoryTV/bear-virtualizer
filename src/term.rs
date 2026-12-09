@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::mem::MaybeUninit;
 use std::os::unix::io::RawFd;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Cell {
     pub ch: char,
     pub fg: Rgb,
@@ -20,11 +20,22 @@ impl Cell {
     }
 }
 
+/// Cell grid the modes draw into, plus the diff-encoded write to foot.
+///
+/// `sent` mirrors what the terminal is showing right now. `present` walks the
+/// grid and emits only the cells that differ, jumping between runs with a
+/// cursor move. Repainting the whole grid every frame cost about 24 KB of
+/// escape codes per frame in bars mode at 100x36; foot has to parse all of it,
+/// and most of it redraws pixels that did not change.
 pub struct Frame {
     pub cols: usize,
     pub rows: usize,
     pub cells: Vec<Cell>,
-    pub ansi: Vec<u8>,
+    sent: Vec<Cell>,
+    ansi: Vec<u8>,
+    /// Set when the terminal's contents no longer match `sent` (resize, clear),
+    /// so the next present repaints every cell.
+    full: bool,
 }
 
 impl Frame {
@@ -33,7 +44,9 @@ impl Frame {
             cols: 0,
             rows: 0,
             cells: Vec::new(),
-            ansi: Vec::with_capacity(64 * 1024),
+            sent: Vec::new(),
+            ansi: Vec::with_capacity(16 * 1024),
+            full: true,
         }
     }
 
@@ -47,6 +60,17 @@ impl Frame {
         self.rows = rows;
         self.cells.clear();
         self.cells.resize(cols * rows, Cell::blank(bg));
+        self.sent.clear();
+        self.sent.resize(cols * rows, Cell::blank(bg));
+        self.full = true;
+    }
+
+    /// Erase the screen; the next present repaints all of it.
+    pub fn clear(&mut self) {
+        self.full = true;
+        let mut out = io::stdout().lock();
+        let _ = out.write_all(b"\x1b[2J");
+        let _ = out.flush();
     }
 
     pub fn fill(&mut self, bg: Rgb) {
@@ -65,34 +89,68 @@ impl Frame {
 
     pub fn present(&mut self) -> io::Result<()> {
         self.ansi.clear();
-        self.ansi.extend_from_slice(b"\x1b[H");
         let cols = self.cols;
         let rows = self.rows;
+        let force = self.full;
+        self.full = false;
+        // Colour state is tracked across the whole frame, not reset per row:
+        // a run that starts under the same colours as the last one ended with
+        // needs no SGR at all.
+        let mut last_fg: Option<Rgb> = None;
+        let mut last_bg: Option<Rgb> = None;
+        let mut touched = false;
         for y in 0..rows {
-            if y > 0 {
-                self.ansi.push(b'\n');
-            }
-            let mut last_fg: Option<Rgb> = None;
-            let mut last_bg: Option<Rgb> = None;
             let row = y * cols;
-            for x in 0..cols {
-                let cell = self.cells[row + x];
-                if last_bg != Some(cell.bg) {
-                    push_sgr(&mut self.ansi, 48, cell.bg);
-                    last_bg = Some(cell.bg);
+            let mut x = 0;
+            while x < cols {
+                while x < cols && !force && self.cells[row + x] == self.sent[row + x] {
+                    x += 1;
                 }
-                if last_fg != Some(cell.fg) {
-                    push_sgr(&mut self.ansi, 38, cell.fg);
-                    last_fg = Some(cell.fg);
+                if x >= cols {
+                    break;
                 }
-                push_char(&mut self.ansi, cell.ch);
+                push_cup(&mut self.ansi, y, x);
+                while x < cols && (force || self.cells[row + x] != self.sent[row + x]) {
+                    let cell = self.cells[row + x];
+                    if last_bg != Some(cell.bg) {
+                        push_sgr(&mut self.ansi, 48, cell.bg);
+                        last_bg = Some(cell.bg);
+                    }
+                    if last_fg != Some(cell.fg) {
+                        push_sgr(&mut self.ansi, 38, cell.fg);
+                        last_fg = Some(cell.fg);
+                    }
+                    push_char(&mut self.ansi, cell.ch);
+                    self.sent[row + x] = cell;
+                    x += 1;
+                }
+                touched = true;
             }
-            self.ansi.extend_from_slice(b"\x1b[0m");
         }
+        if !touched {
+            return Ok(());
+        }
+        self.ansi.extend_from_slice(b"\x1b[0m");
         let mut out = io::stdout().lock();
         out.write_all(&self.ansi)?;
         out.flush()
     }
+}
+
+/// Cursor position, 1-based rows and columns.
+fn push_cup(buf: &mut Vec<u8>, y: usize, x: usize) {
+    buf.extend_from_slice(b"\x1b[");
+    push_usize(buf, y + 1);
+    buf.push(b';');
+    push_usize(buf, x + 1);
+    buf.push(b'H');
+}
+
+fn push_usize(buf: &mut Vec<u8>, n: usize) {
+    if n >= 10 {
+        push_usize(buf, n / 10);
+    }
+    buf.push(b'0' + (n % 10) as u8);
 }
 
 fn push_sgr(buf: &mut Vec<u8>, kind: u8, c: Rgb) {

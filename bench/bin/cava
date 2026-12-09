@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Deterministic stand-in for cava, for benching the visualizer.
+
+The real cava reads PipeWire and writes raw 16-bit frames at `framerate`, so
+the viz's frame cadence is set by cava, not by the viz. To compare builds we
+need the same audio twice, which we cannot get from a stream. This stub speaks
+the same protocol: it parses `-p <conf>` for `framerate` and `bars`, then
+writes the same synthetic spectrum on every run.
+
+The shape is meant to exercise every mode the way music does: a kick on every
+half second, a harmonic that walks up and down the bar range, and a hiss floor.
+"""
+from __future__ import annotations
+
+import math
+import struct
+import sys
+import time
+
+
+def read_conf(path: str) -> tuple[int, int]:
+    framerate, bars = 30, 36
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.split("#", 1)[0].strip()
+                if "=" not in line:
+                    continue
+                key, _, val = line.partition("=")
+                key, val = key.strip(), val.strip()
+                if key == "framerate":
+                    framerate = int(float(val))
+                elif key == "bars":
+                    bars = int(float(val))
+    except OSError:
+        pass
+    return max(1, framerate), max(1, bars)
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    conf = argv[argv.index("-p") + 1] if "-p" in argv else ""
+    framerate, bars = read_conf(conf)
+
+    out = sys.stdout.buffer
+    start = time.perf_counter()
+    frame = 0
+    try:
+        while True:
+            t = frame / framerate
+            kick = max(0.0, math.sin(2.0 * math.pi * t / 0.5)) ** 6
+            pos = (math.sin(2.0 * math.pi * t / 7.0) * 0.5 + 0.5) * (bars - 1)
+            vals = []
+            for k in range(bars):
+                low = 26000.0 * math.exp(-k / 7.0) * (0.45 + 0.55 * kick)
+                bell = 20000.0 * math.exp(-((k - pos) ** 2) / 10.0)
+                hiss = 2600.0 * (0.5 + 0.5 * math.sin(11.0 * k + 3.7 * t))
+                vals.append(int(min(65535.0, max(0.0, low + bell + hiss))))
+            out.write(struct.pack("<%dH" % bars, *vals))
+            out.flush()
+            frame += 1
+            sleep = start + frame / framerate - time.perf_counter()
+            if sleep > 0:
+                time.sleep(sleep)
+    except (BrokenPipeError, ValueError):
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
