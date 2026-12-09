@@ -1,2 +1,0 @@
-{"mode": "bars", "cols": 100, "rows": 36, "seconds": 15.0, "cells": 3600, "cpu_pct": 1.5, "cpu_s": 0.22, "bytes_total": 233912, "bytes_per_frame": 520, "sgr_per_frame": 37.2, "exited": true, "signal": 0}
-{"mode": "board", "cols": 100, "rows": 36, "seconds": 15.0, "cells": 3600, "cpu_pct": 3.6, "cpu_s": 0.54, "bytes_total": 3520937, "bytes_per_frame": 7824, "sgr_per_frame": 356.2, "exited": true, "signal": 0}
