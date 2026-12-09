@@ -2,7 +2,7 @@
 name = "bear-virtualizer-rs"
 version = "0.1.0"
 edition = "2021"
-description = "Sidecar Rust port of Bear Radio's terminal visualizer. Not wired into SomaFM."
+description = "Bear Radio terminal visualizer: cava bars to a diffed ANSI frame."
 
 [dependencies]
 libc = "0.2"

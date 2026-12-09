@@ -1,3 +1,8 @@
+> **Historical.** Snapshot of 2026-09-20, when this was an unwired sidecar being
+> tried next to the Python visualizer. It is kept because it records the CPU
+> comparison that justified the port and what was deliberately not touched then.
+> [README.md](README.md) is current; `bench/README.md` has the real numbers.
+
 # Bear Virtualizer RS (sidecar)
 
 Crate: `/home/intheory/src/bear-virtualizer-rs`  
