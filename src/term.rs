@@ -12,11 +12,8 @@ pub struct Cell {
 
 impl Cell {
     pub const fn blank(bg: Rgb) -> Self {
-        Self {
-            ch: ' ',
-            fg: bg,
-            bg,
-        }
+        let bg = bg.q();
+        Self { ch: ' ', fg: bg, bg }
     }
 }
 
@@ -84,7 +81,11 @@ impl Frame {
         if x >= self.cols || y >= self.rows {
             return;
         }
-        self.cells[y * self.cols + x] = Cell { ch, fg, bg };
+        self.cells[y * self.cols + x] = Cell {
+            ch,
+            fg: fg.q(),
+            bg: bg.q(),
+        };
     }
 
     pub fn present(&mut self) -> io::Result<()> {

@@ -51,6 +51,7 @@ def main() -> int:
     ap.add_argument("binary")
     ap.add_argument("mode")
     ap.add_argument("--seconds", type=float, default=15.0)
+    ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--cols", type=int, default=100)
     ap.add_argument("--rows", type=int, default=36)
     args = ap.parse_args()
@@ -72,6 +73,7 @@ def main() -> int:
     env.update(
         HOME=home,
         XDG_RUNTIME_DIR=runtime,
+        BEAR_VIZ_SEED=str(args.seed),
         PATH=os.path.join(BENCH, "bin") + os.pathsep + env.get("PATH", ""),
     )
     # foot itself must keep the real HOME (theme include) and the real

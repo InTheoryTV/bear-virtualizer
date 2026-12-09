@@ -76,7 +76,7 @@ class Reader(threading.Thread):
         self.stopped = True
 
 
-def run_one(binary: str, mode: str, cols: int, rows: int, seconds: float) -> dict:
+def run_one(binary: str, mode: str, cols: int, rows: int, seconds: float, seed: int) -> dict:
     home = os.path.join("/tmp", f"bearbench-{os.getpid()}-{mode}-home")
     runtime = os.path.join("/tmp", f"bearbench-{os.getpid()}-{mode}-run")
     for d in (home, runtime):
@@ -92,6 +92,7 @@ def run_one(binary: str, mode: str, cols: int, rows: int, seconds: float) -> dic
                 HOME=home,
                 XDG_RUNTIME_DIR=runtime,
                 TERM="xterm-256color",
+                BEAR_VIZ_SEED=str(seed),
                 PATH=os.path.join(BENCH, "bin") + os.pathsep + env.get("PATH", ""),
             )
             os.execve(binary, [binary], env)
@@ -141,12 +142,13 @@ def main() -> int:
     ap.add_argument("--cols", type=int, default=100)
     ap.add_argument("--rows", type=int, default=36)
     ap.add_argument("--seconds", type=float, default=15.0)
+    ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
     binary = os.path.abspath(args.binary)
     if not os.path.exists(binary):
         print(f"no such binary: {binary}", file=sys.stderr)
         return 2
-    print(json.dumps(run_one(binary, args.mode, args.cols, args.rows, args.seconds)))
+    print(json.dumps(run_one(binary, args.mode, args.cols, args.rows, args.seconds, args.seed)))
     return 0
 
 

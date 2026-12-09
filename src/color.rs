@@ -6,6 +6,16 @@ pub const BARS: usize = 36;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
+impl Rgb {
+    /// Snap to a 6-bit grid (steps of 4). The palette wash blends every cell's
+    /// colour a hair each frame for 40 frames; those one- or two-count moves
+    /// are invisible at terminal cell size but they made the cell differ, so
+    /// present() re-sent an SGR and foot repainted it. See bench/.
+    pub const fn q(self) -> Rgb {
+        Rgb(self.0 & !3, self.1 & !3, self.2 & !3)
+    }
+}
+
 pub const NIGHT: Rgb = Rgb(8, 6, 5);
 pub const VOID: Rgb = Rgb(0, 0, 0);
 pub const SPARK: Rgb = Rgb(255, 236, 180);
@@ -134,11 +144,29 @@ pub fn lerp_ramp(ramp: &[Rgb], i: f64) -> Rgb {
     mix(c0, c1, t)
 }
 
+/// EXPERIMENT knob for bench/: BEAR_VIZ_FIRE_LEVELS=<n> quantizes fire heat.
+/// 0 keeps the continuous look.
+fn fire_levels() -> usize {
+    static L: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *L.get_or_init(|| {
+        std::env::var("BEAR_VIZ_FIRE_LEVELS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
 pub fn fire_color(heat: f64) -> Rgb {
     if heat <= 0.004 {
         return NIGHT;
     }
-    lerp_ramp(&FIRE_RAMP, 0.08 + 0.92 * heat.min(1.0))
+    let mut heat = heat.min(1.0);
+    let levels = fire_levels();
+    if levels > 1 {
+        let n = (levels - 1) as f64;
+        heat = (heat * n).round() / n;
+    }
+    lerp_ramp(&FIRE_RAMP, 0.08 + 0.92 * heat)
 }
 
 pub struct PaletteWash {

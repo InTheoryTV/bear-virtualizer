@@ -8,7 +8,14 @@ impl Rng {
         Self { s: seed | 1 }
     }
 
+    /// `BEAR_VIZ_SEED=<n>` pins the seed. Only used by bench/ so two builds can
+    /// be compared on the same random trajectory instead of eyeballing noise.
     pub fn from_entropy() -> Self {
+        if let Ok(v) = std::env::var("BEAR_VIZ_SEED") {
+            if let Ok(n) = v.parse::<u64>() {
+                return Self::new(n.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            }
+        }
         let mut seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
