@@ -1,6 +1,5 @@
 pub const GLYPH_W: usize = 5;
 pub const GLYPH_H: usize = 7;
-pub const LETTER_GAP: usize = 2;
 pub const LINE_GAP: usize = 2;
 pub const LINE_STRIDE: usize = GLYPH_H + LINE_GAP;
 

@@ -4,6 +4,7 @@ mod board;
 mod campfire;
 mod color;
 mod font;
+mod inhibit;
 mod rng;
 mod term;
 mod tron;
@@ -11,7 +12,7 @@ mod tron;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::io::AsRawFd;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bars::draw_bars;
@@ -35,10 +36,12 @@ extern "C" fn on_stop(_: libc::c_int) {
 
 fn install_signals() {
     unsafe {
-        libc::signal(libc::SIGUSR1, on_usr1 as usize);
-        libc::signal(libc::SIGINT, on_stop as usize);
-        libc::signal(libc::SIGTERM, on_stop as usize);
-        libc::signal(libc::SIGHUP, on_stop as usize);
+        // Cast through a pointer first: a bare `fn as usize` is the
+        // function_casts_as_integer lint.
+        libc::signal(libc::SIGUSR1, on_usr1 as *const () as usize);
+        libc::signal(libc::SIGINT, on_stop as *const () as usize);
+        libc::signal(libc::SIGTERM, on_stop as *const () as usize);
+        libc::signal(libc::SIGHUP, on_stop as *const () as usize);
     }
 }
 
@@ -64,19 +67,32 @@ fn alt_off() {
     let _ = io::stdout().flush();
 }
 
-fn main() {
+/// Everything that can fail lives in `run`, and `main` only exits after `run`
+/// returns. `std::process::exit()` does not unwind, so a `process::exit` with a
+/// live `RawTerm` skipped its Drop and left the tty `-icanon -echo`: run the
+/// binary straight from a shell, press a key, and the shell stopped echoing.
+fn main() -> ExitCode {
     install_signals();
     write_pid();
     alt_on();
+    let code = run();
+    alt_off();
+    clear_pid();
+    ExitCode::from(code as u8)
+}
+
+fn run() -> i32 {
     let _raw = match RawTerm::cbreak() {
         Ok(t) => t,
         Err(e) => {
-            alt_off();
-            clear_pid();
             eprintln!("tty: {e}");
-            std::process::exit(1);
+            return 1;
         }
     };
+    // Held for the whole process: the screensaver/lock inhibit is bound to our
+    // bus name, so it dies with us. Best effort - None just means the shell's
+    // idle timers stay as they are.
+    let _inhibit = inhibit::hold("Bear Radio", "visualizer");
 
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
     let conf = format!("{runtime}/bear-virtualizer-rs-cava.conf");
@@ -94,9 +110,7 @@ fn main() {
             let _ = io::stdout().write_all(b"\x1b[H\x1b[2Jcava is not installed. Any key to close.\n");
             let _ = io::stdout().flush();
             while !fd_ready(0, 500_000) && !STOP.load(Ordering::Relaxed) {}
-            alt_off();
-            clear_pid();
-            std::process::exit(1);
+            return 1;
         }
     };
 
@@ -120,7 +134,7 @@ fn main() {
     let mut bars = [0.0f64; BARS];
 
     let mut exit_code = 0;
-    'main: loop {
+    'run: loop {
         if STOP.load(Ordering::Relaxed) {
             break;
         }
@@ -150,7 +164,7 @@ fn main() {
             match cava_out.read(&mut tmp) {
                 Ok(0) => {
                     exit_code = 1;
-                    break 'main;
+                    break 'run;
                 }
                 Ok(n) => {
                     acc.extend_from_slice(&tmp[..n]);
@@ -169,7 +183,7 @@ fn main() {
                 Err(ref e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(_) => {
                     exit_code = 1;
-                    break 'main;
+                    break 'run;
                 }
             }
             if !fd_ready(cava_fd, 0) {
@@ -213,7 +227,5 @@ fn main() {
 
     let _ = cava.kill();
     let _ = cava.wait();
-    alt_off();
-    clear_pid();
-    std::process::exit(exit_code);
+    exit_code
 }
