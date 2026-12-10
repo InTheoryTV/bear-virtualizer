@@ -262,7 +262,7 @@ fn drain_replies(fd: RawFd) {
             ),
             _ => format!("type {kind}"),
         };
-        let _ = &fields;
+
         t!("reply: serial {serial} {name} ({total} bytes)");
         rest = &rest[total.min(rest.len())..];
         shown += 1;
