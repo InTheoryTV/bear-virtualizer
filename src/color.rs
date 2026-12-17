@@ -116,8 +116,6 @@ pub const PALETTES: [Palette; 7] = [
     },
 ];
 
-pub const TTE_BEAMS_I: usize = 1;
-
 pub fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
     let t = t.clamp(0.0, 1.0);
     Rgb(
@@ -245,7 +243,6 @@ pub fn read_mode() -> &'static str {
         Ok(s) => match s.trim() {
             "campfire" => "campfire",
             "board" => "board",
-            "beams" => "beams",
             "tron" => "tron",
             "mandala" => "mandala",
             _ => "bars",

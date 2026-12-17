@@ -17,7 +17,7 @@ cava (PipeWire -> 36 raw 16-bit bars, 30 fps)  ->  step(bars)  ->  draw(frame)  
 `present()` diffs the cell grid against what the terminal is showing and emits
 only the runs that changed, colour state tracked across the whole frame. Modes
 draw into a `Frame` and never talk to the terminal. Modes: `bars`, `campfire`,
-`board`, `beams`, `tron`.
+`board`, `tron`, `mandala`.
 
 State it reads, all under `~/.local/state/somafm/` (HOME):
 
@@ -56,13 +56,13 @@ fallback, and its board is older than upstream — see that repo's notes.
 process was never the visualizer, it was **foot** parsing 24 KB of escape codes
 per frame that repainted pixels which had not moved. Real foot window, real
 stream, before → after: bars 20.2 → 1.5%, board 23.2 → 6.8%, campfire
-19.2 → 6.2%, beams 19.5 → 1.7%, tron 19.5 → 5.2% CPU. Read
+19.2 → 6.2%, tron 19.5 → 5.2% CPU. Read
 [`bench/README.md`](bench/README.md) before changing the encoder.
 
 ```bash
 bench/run.sh before && cargo build --release && bench/run.sh after && bench/compare.sh before after
 bench/footbench.py target/release/bear-virtualizer-rs board --real-cava   # includes foot
-bench/capture.py target/release/bear-virtualizer-rs beams /tmp/shot --at 4,11,19
+bench/capture.py target/release/bear-virtualizer-rs mandala /tmp/shot --at 4,11,19
 bench/versus.sh campfire <binA> <binB>          # side by side, real audio
 ```
 

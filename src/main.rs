@@ -1,5 +1,4 @@
 mod bars;
-mod beams;
 mod board;
 mod campfire;
 mod color;
@@ -17,7 +16,6 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bars::draw_bars;
-use beams::Beams;
 use board::Board;
 use campfire::Campfire;
 use color::{cava_conf, pid_path_rs, read_mode, BARS};
@@ -151,14 +149,12 @@ fn run() -> i32 {
     let mut mode = read_mode();
     let mut fire = Campfire::new();
     let mut board = Board::new();
-    let mut beams = Beams::new();
     let mut tron = Tron::new();
     let mut mandala = Mandala::new();
     let mut frame = Frame::new();
     let (mut cols, mut rows) = term_size();
     fire.resize(cols, rows);
     board.resize(cols, rows);
-    beams.resize(cols, rows);
     tron.resize(cols, rows);
     mandala.resize(cols, rows);
 
@@ -233,7 +229,6 @@ fn run() -> i32 {
             rows = nrows;
             fire.resize(cols, rows);
             board.resize(cols, rows);
-            beams.resize(cols, rows);
             tron.resize(cols, rows);
             mandala.resize(cols, rows);
             frame.clear();
@@ -246,10 +241,6 @@ fn run() -> i32 {
             "board" => {
                 board.step(&bars);
                 board.draw(&mut frame, cols, rows);
-            }
-            "beams" => {
-                beams.step(&bars);
-                beams.draw(&mut frame, cols, rows);
             }
             "tron" => {
                 tron.step(&bars);

@@ -20,7 +20,7 @@ SECONDS_RUN=15
 COLS=100
 ROWS=36
 SEED=7
-MODES="bars campfire board beams tron"
+MODES="bars campfire board tron mandala"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
