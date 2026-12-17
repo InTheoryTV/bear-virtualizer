@@ -4,6 +4,7 @@ mod board;
 mod campfire;
 mod color;
 mod font;
+mod mandala;
 mod inhibit;
 mod rng;
 mod term;
@@ -20,6 +21,7 @@ use beams::Beams;
 use board::Board;
 use campfire::Campfire;
 use color::{cava_conf, pid_path_rs, read_mode, BARS};
+use mandala::Mandala;
 use term::{fd_ready, read_key, term_size, Frame, Key, RawTerm};
 use tron::Tron;
 
@@ -53,8 +55,30 @@ fn write_pid() {
     let _ = fs::write(&path, format!("{}\n", std::process::id()));
 }
 
+/// The pid file is shared state: a second instance that overwrites it and
+/// then exits deletes the first instance's record, so `somafm` loses track
+/// of the open tile and opens another. Remove the file only while it names
+/// us.
 fn clear_pid() {
-    let _ = fs::remove_file(pid_path_rs());
+    let path = pid_path_rs();
+    if let Ok(s) = fs::read_to_string(&path) {
+        if s.trim().parse::<u32>() == Ok(std::process::id()) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+/// True when the pid file names a live process that is not us. The somafm
+/// script already tries to be single-instance; this makes the binary refuse
+/// to clobber that bookkeeping if it is launched anyway.
+fn already_running() -> bool {
+    match fs::read_to_string(pid_path_rs()) {
+        Ok(s) => match s.trim().parse::<i32>() {
+            Ok(pid) => pid > 0 && pid != std::process::id() as i32 && unsafe { libc::kill(pid, 0) } == 0,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    }
 }
 
 fn alt_on() {
@@ -72,6 +96,14 @@ fn alt_off() {
 /// live `RawTerm` skipped its Drop and left the tty `-icanon -echo`: run the
 /// binary straight from a shell, press a key, and the shell stopped echoing.
 fn main() -> ExitCode {
+    if already_running() {
+        // Do not touch alt-screen or the pid file; the live instance owns
+        // both. This tile shows one line and closes on a key.
+        println!("bear-virtualizer is already running; this tile can close.");
+        let _ = io::stdout().flush();
+        while !fd_ready(0, 500_000) && !STOP.load(Ordering::Relaxed) {}
+        return ExitCode::SUCCESS;
+    }
     install_signals();
     write_pid();
     alt_on();
@@ -121,12 +153,14 @@ fn run() -> i32 {
     let mut board = Board::new();
     let mut beams = Beams::new();
     let mut tron = Tron::new();
+    let mut mandala = Mandala::new();
     let mut frame = Frame::new();
     let (mut cols, mut rows) = term_size();
     fire.resize(cols, rows);
     board.resize(cols, rows);
     beams.resize(cols, rows);
     tron.resize(cols, rows);
+    mandala.resize(cols, rows);
 
     let frame_n = BARS * 2;
     let mut tmp = [0u8; 4096];
@@ -201,6 +235,7 @@ fn run() -> i32 {
             board.resize(cols, rows);
             beams.resize(cols, rows);
             tron.resize(cols, rows);
+            mandala.resize(cols, rows);
             frame.clear();
         }
         match mode {
@@ -219,6 +254,10 @@ fn run() -> i32 {
             "tron" => {
                 tron.step(&bars);
                 tron.draw(&mut frame, cols, rows);
+            }
+            "mandala" => {
+                mandala.step(&bars);
+                mandala.draw(&mut frame, cols, rows);
             }
             _ => draw_bars(&mut frame, &bars, cols, rows),
         }

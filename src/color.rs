@@ -247,6 +247,7 @@ pub fn read_mode() -> &'static str {
             "board" => "board",
             "beams" => "beams",
             "tron" => "tron",
+            "mandala" => "mandala",
             _ => "bars",
         },
         Err(_) => "bars",
