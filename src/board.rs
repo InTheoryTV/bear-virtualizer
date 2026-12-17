@@ -5,12 +5,49 @@ use crate::rng::Rng;
 use crate::term::Frame;
 
 enum Undo {
-    Row { r: usize, d: i32 },
-    Col { c: usize, d: i32 },
-    Diag { dx: i32, dy: i32 },
-    Lane { path: Vec<(usize, usize)>, d: i32 },
-    Swap { a: (usize, usize), b: (usize, usize) },
+    Row {
+        r: usize,
+        d: i32,
+        org: bool,
+    },
+    Col {
+        c: usize,
+        d: i32,
+        org: bool,
+    },
+    Diag {
+        dx: i32,
+        dy: i32,
+        org: bool,
+    },
+    Lane {
+        path: Vec<(usize, usize)>,
+        d: i32,
+        org: bool,
+    },
+    Swap {
+        a: (usize, usize),
+        b: (usize, usize),
+        org: bool,
+    },
 }
+
+// The creatures. Coordinates relative to an origin; the grid is a torus, so
+// patterns near an edge wrap whole and keep flying.
+const GLIDER: [(i32, i32); 5] = [(0, 0), (1, 0), (2, 0), (1, 1), (0, 2)];
+const BLINKER: [(i32, i32); 3] = [(0, 0), (1, 0), (2, 0)];
+const TOAD: [(i32, i32); 6] = [(1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1)];
+const BEACON: [(i32, i32); 8] = [(0, 0), (1, 0), (0, 1), (1, 1), (2, 2), (3, 2), (2, 3), (3, 3)];
+const RPENT: [(i32, i32); 5] = [(1, 0), (2, 0), (0, 1), (1, 1), (1, 2)];
+
+/// Rule sets, switched with hysteresis. Conway held is the baseline;
+/// HighLife (B36/S23) is the replicator rule and needs sustained treble
+/// AND time to actually produce one.
+const RULES: [(&[usize], &[usize]); 3] = [
+    (&[3], &[2, 3]),    // 0 Conway
+    (&[3, 6], &[2, 3]), // 1 HighLife
+    (&[2, 3], &[3]),    // 2 seeds (the old unstable mirror rule)
+];
 
 pub struct Board {
     tw: usize,
@@ -21,12 +58,25 @@ pub struct Board {
     oy: usize,
     perm: Vec<(usize, usize)>,
     alive: Vec<u8>,
+    // Two-generation history for stability detection: states and neighbor
+    // counts from one and two ticks ago. A cell whose own state and count
+    // match two generations ago is inside a still life or an oscillator.
+    a1: Vec<u8>,
+    a2: Vec<u8>,
+    c1: Vec<u8>,
+    c2: Vec<u8>,
+    crystall: Vec<u8>,
+    flash: Vec<u8>,
+    ghost: Vec<f64>,
     prev_e: f64,
     prev_peak: f64,
     prev_bars: Vec<f64>,
     last_fire: i64,
     cool: i32,
-    life_phase: i32,
+    bang_cool: i32,
+    gen_acc: i32,
+    rule: usize,
+    rule_since: i64,
     undo: Vec<Undo>,
     rng: Rng,
     birth: [bool; 9],
@@ -54,12 +104,22 @@ impl Board {
             oy: 0,
             perm: Vec::new(),
             alive: Vec::new(),
+            a1: Vec::new(),
+            a2: Vec::new(),
+            c1: Vec::new(),
+            c2: Vec::new(),
+            crystall: Vec::new(),
+            flash: Vec::new(),
+            ghost: Vec::new(),
             prev_e: 0.0,
             prev_peak: 0.0,
             prev_bars: Vec::new(),
             last_fire: 0,
             cool: 0,
-            life_phase: 0,
+            bang_cool: 0,
+            gen_acc: 0,
+            rule: 0,
+            rule_since: 0,
             undo: Vec::new(),
             rng: Rng::from_entropy(),
             birth,
@@ -118,13 +178,26 @@ impl Board {
         self.perm = (0..ny)
             .flat_map(|y| (0..nx).map(move |x| (x, y)))
             .collect();
+        // Criticality, not soup: Life grows creatures around 10% density and
+        // eats anything recognizable at 28%.
         self.alive = (0..nx * ny)
-            .map(|_| if self.rng.chance(0.28) { 1 } else { 0 })
+            .map(|_| if self.rng.chance(0.10) { 1 } else { 0 })
             .collect();
+        let len = nx * ny;
+        self.a1 = vec![0; len];
+        self.a2 = vec![0; len];
+        self.c1 = vec![0; len];
+        self.c2 = vec![0; len];
+        self.crystall = vec![0; len];
+        self.flash = vec![0; len];
+        self.ghost = vec![0.0; len];
         self.undo.clear();
         self.shock_cells.clear();
         self.shock_left = 0;
         self.ripples.clear();
+        self.rule = 0;
+        self.rule_since = self.tick;
+        self.set_rules(RULES[0].0, RULES[0].1);
         for _ in 0..14 {
             let dummy: Vec<f64> = (0..BARS).map(|_| self.rng.random()).collect();
             let b = self.rng.random();
@@ -148,12 +221,12 @@ impl Board {
         }
     }
 
-    fn tick_life(&mut self) -> Vec<(usize, usize)> {
+    fn tick_life(&mut self) {
         let nx = self.nx;
         let ny = self.ny;
         let old = self.alive.clone();
         let mut new = vec![0u8; nx * ny];
-        let mut born = Vec::new();
+        let mut cnt = vec![0u8; nx * ny];
         for y in 0..ny {
             for x in 0..nx {
                 let mut n = 0;
@@ -169,19 +242,39 @@ impl Board {
                         }
                     }
                 }
-                let a = old[y * nx + x];
+                let i = y * nx + x;
+                cnt[i] = n as u8;
+                let a = old[i];
                 if a != 0 {
                     if self.survive[n] {
-                        new[y * nx + x] = (a + 1).min(36);
+                        new[i] = (a + 1).min(36);
                     }
                 } else if self.birth[n] {
-                    new[y * nx + x] = 1;
-                    born.push((x, y));
+                    new[i] = 1;
+                    self.flash[i] = 4;
+                }
+                // Deaths leave a ghost that fades on the draw side.
+                if a != 0 && new[i] == 0 {
+                    self.ghost[i] = 1.0;
                 }
             }
         }
+        // Crystallization: alive now, and identical to two generations ago
+        // in both own state and neighbor count. Still lifes and oscillator
+        // cells both qualify; gliders (which move) mostly do not.
+        for i in 0..nx * ny {
+            let same = new[i] != 0 && self.a2[i] != 0 && cnt[i] == self.c2[i];
+            self.crystall[i] = if same {
+                (self.crystall[i] + 1).min(10)
+            } else {
+                0
+            };
+        }
+        self.a2.clone_from(&self.a1);
+        self.a1.clone_from(&old);
+        self.c2.clone_from(&self.c1);
+        self.c1 = cnt;
         self.alive = new;
-        born
     }
 
     fn add_ripples(&mut self, origins: &[(usize, usize)], limit: usize) {
@@ -226,43 +319,89 @@ impl Board {
         self.alive.iter().filter(|&&a| a != 0).count()
     }
 
-    fn seed_from_audio(&mut self, bars: &[f64], force: bool) -> Vec<(usize, usize)> {
-        let nx = self.nx;
-        let ny = self.ny;
-        let n = bars.len();
-        let mut injected = Vec::new();
-        let thresh = if force { 0.38 } else { 0.42 };
-        let chance = if force { 0.10 } else { 0.05 };
-        for x in 0..nx {
-            let u = x as f64 / (nx - 1).max(1) as f64 * (n - 1) as f64;
-            let i = u as usize;
-            let f = u - i as f64;
-            let v = bars[i] * (1.0 - f) + bars[(i + 1).min(n - 1)] * f;
-            if v > thresh && (force || self.rng.chance(v * chance)) {
-                let mut y = ny - 1 - (v * (ny as f64 * 0.55)) as usize;
-                let jitter = self.rng.randint(-1, 1);
-                y = (y as i32 + jitter).clamp(0, ny as i32 - 1) as usize;
-                if self.alive[self.idx(x, y)] == 0 {
-                    injected.push((x, y));
-                }
-                let i = self.idx(x, y);
-                self.alive[i] = self.alive[i].max(1);
+    fn loudest(bars: &[f64]) -> usize {
+        bars.iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(i, _)| i)
+            .unwrap_or(0)
+    }
+
+    /// Place a named pattern with an orientation. The torus wraps it whole,
+    /// so a glider launched near an edge keeps flying on the other side.
+    fn inject_pattern(
+        &mut self,
+        pat: &[(i32, i32)],
+        mx: i32,
+        my: i32,
+        x0: usize,
+        y0: usize,
+    ) -> Vec<(usize, usize)> {
+        let nx = self.nx as i32;
+        let ny = self.ny as i32;
+        let mut out = Vec::new();
+        for &(dx, dy) in pat {
+            let x = (x0 as i32 + dx * mx).rem_euclid(nx) as usize;
+            let y = (y0 as i32 + dy * my).rem_euclid(ny) as usize;
+            let i = self.idx(x, y);
+            if self.alive[i] == 0 {
+                self.alive[i] = 1;
+                self.flash[i] = 4;
+                out.push((x, y));
             }
         }
-        if force && injected.is_empty() {
-            let k = bars
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            let x = (k as f64 / (n - 1).max(1) as f64 * (nx - 1) as f64) as usize;
-            let y = (ny - 1 - (bars[k] * (ny as f64 * 0.5)) as usize).min(ny - 1);
-            injected.push((x, y));
-            let i = self.idx(x, y);
-            self.alive[i] = self.alive[i].max(1);
+        out
+    }
+
+    /// Transients seed creatures, not lone cells: a single cell dies next
+    /// generation, so the old rain was invisible by construction. Bass
+    /// launches gliders upward from the loudest band; a very loud peak
+    /// drops an R-pentomino; otherwise oscillators.
+    fn seed_creature(&mut self, bars: &[f64], peak: f64, bass: f64) {
+        let n = bars.len().max(2);
+        let nx = self.nx;
+        let ny = self.ny;
+        let k = Self::loudest(bars);
+        let x = ((k as f64 / (n - 1) as f64) * (nx - 1) as f64) as usize;
+        let y = (ny - 1 - (bars[k] * (ny as f64 * 0.4)) as usize).min(ny - 1);
+        let mx = if x * 2 < nx { 1 } else { -1 };
+        if peak > 0.85 {
+            self.inject_pattern(&RPENT, mx, 1, x, y);
+            self.add_ripples(&[(x, y)], 1);
+        } else if bass > 0.40 && nx >= 5 && ny >= 5 {
+            self.inject_pattern(&GLIDER, mx, -1, x, y);
+            if peak > 0.7 {
+                self.add_ripples(&[(x, y)], 1);
+            }
+        } else {
+            let pick = self.rng.randrange(3);
+            match pick {
+                0 => self.inject_pattern(&BLINKER, mx, 1, x, y),
+                1 => self.inject_pattern(&TOAD, mx, 1, x, y),
+                _ => self.inject_pattern(&BEACON, mx, 1, x, y),
+            };
         }
-        injected
+    }
+
+    /// Extinction is an event, not a slump: when the board has died out and
+    /// the music is still playing, a constellation of gliders plus an
+    /// R-pentomino detonates from the loudest band.
+    fn big_bang(&mut self, bars: &[f64]) {
+        let n = bars.len().max(2);
+        let nx = self.nx;
+        let ny = self.ny;
+        let k = Self::loudest(bars);
+        let x = ((k as f64 / (n - 1) as f64) * (nx - 1) as f64) as usize;
+        self.inject_pattern(&GLIDER, 1, -1, x, ny - 1);
+        self.inject_pattern(&GLIDER, -1, -1, x, ny - 1);
+        if nx >= 5 && ny >= 5 {
+            self.inject_pattern(&RPENT, 1, 1, (x + nx / 2) % nx, ny / 2);
+        }
+        self.add_ripples(&[(x, ny / 2)], 1);
+        self.shock_cells = (0..ny)
+            .flat_map(|y| (0..nx).map(move |x| (x, y)))
+            .collect();
+        self.shock_left = 10;
     }
 
     fn slide_row(&mut self, r: usize, d: i32) {
@@ -319,6 +458,46 @@ impl Board {
         }
     }
 
+    /// The same moves applied to `alive` itself: on a bass hit the beat
+    /// shoves the organism, not just the paint.
+    fn shove_row(&mut self, r: usize, d: i32) {
+        let nx = self.nx;
+        let start = r * nx;
+        let row = &mut self.alive[start..start + nx];
+        if d > 0 {
+            row.rotate_right(1);
+        } else {
+            row.rotate_left(1);
+        }
+    }
+
+    fn shove_col(&mut self, c: usize, d: i32) {
+        let ny = self.ny;
+        let nx = self.nx;
+        let mut col: Vec<u8> = (0..ny).map(|y| self.alive[y * nx + c]).collect();
+        if d > 0 {
+            col.rotate_right(1);
+        } else {
+            col.rotate_left(1);
+        }
+        for y in 0..ny {
+            self.alive[y * nx + c] = col[y];
+        }
+    }
+
+    fn shove_diag(&mut self, dx: i32, dy: i32) {
+        let nx = self.nx as i32;
+        let ny = self.ny as i32;
+        let src = self.alive.clone();
+        for y in 0..self.ny {
+            for x in 0..self.nx {
+                let sy = (y as i32 - dy).rem_euclid(ny) as usize;
+                let sx = (x as i32 - dx).rem_euclid(nx) as usize;
+                self.alive[y * self.nx + x] = src[sy * self.nx + sx];
+            }
+        }
+    }
+
     fn cycle_cells(&mut self, cells: &[(usize, usize)], d: i32) {
         if cells.len() < 2 {
             return;
@@ -338,6 +517,34 @@ impl Board {
         for (&(x, y), v) in cells.iter().zip(vals) {
             self.perm[y * self.nx + x] = v;
         }
+    }
+
+    fn cycle_alive(&mut self, cells: &[(usize, usize)], d: i32) {
+        if cells.len() < 2 {
+            return;
+        }
+        let mut vals: Vec<u8> = cells
+            .iter()
+            .map(|&(x, y)| self.alive[y * self.nx + x])
+            .collect();
+        if d > 0 {
+            let last = *vals.last().unwrap();
+            vals.pop();
+            vals.insert(0, last);
+        } else {
+            let first = vals.remove(0);
+            vals.push(first);
+        }
+        for (&(x, y), v) in cells.iter().zip(vals) {
+            self.alive[y * self.nx + x] = v;
+        }
+    }
+
+    fn swap_alive(&mut self, a: (usize, usize), b: (usize, usize)) {
+        let nx = self.nx;
+        let i = a.1 * nx + a.0;
+        let j = b.1 * nx + b.0;
+        self.alive.swap(i, j);
     }
 
     fn diag_path(&self, x0: usize, y0: usize, dx: i32, dy: i32) -> Vec<(usize, usize)> {
@@ -360,17 +567,15 @@ impl Board {
         self.shock_left = 10;
     }
 
-    fn slide(&mut self, bars: &[f64], _bass: f64, _treble: f64) {
+    fn slide(&mut self, bars: &[f64], bass: f64, _treble: f64) {
         let nx = self.nx;
         let ny = self.ny;
-        let k = bars
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(i, _)| i)
-            .unwrap_or(0);
+        let k = Self::loudest(bars);
         let nbar = (bars.len() - 1).max(1);
         let nmoves = 1 + if bars[k] > 0.75 { 1 } else { 0 };
+        // On a real bass hit the slide grabs the organism too, not just the
+        // picture painted over it.
+        let org = bass > 0.33;
         self.shock_cells.clear();
         let dirs4 = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
         let dirs8 = [
@@ -390,18 +595,27 @@ impl Board {
                 let r = ((k as f64 / nbar as f64 * (ny - 1) as f64) as i32 + self.rng.randint(-2, 2))
                     .rem_euclid(ny as i32) as usize;
                 self.slide_row(r, d);
-                self.undo.push(Undo::Row { r, d: -d });
+                if org {
+                    self.shove_row(r, d);
+                }
+                self.undo.push(Undo::Row { r, d: -d, org });
                 self.shock((0..nx).map(|x| (x, r)));
             } else if roll < 0.40 {
                 let c = ((k as f64 / nbar as f64 * (nx - 1) as f64) as i32 + self.rng.randint(-2, 2))
                     .rem_euclid(nx as i32) as usize;
                 self.slide_col(c, d);
-                self.undo.push(Undo::Col { c, d: -d });
+                if org {
+                    self.shove_col(c, d);
+                }
+                self.undo.push(Undo::Col { c, d: -d, org });
                 self.shock((0..ny).map(|y| (c, y)));
             } else if roll < 0.72 {
                 let (dx, dy) = dirs4[self.rng.randrange(4)];
                 self.slide_diag(dx, dy);
-                self.undo.push(Undo::Diag { dx: -dx, dy: -dy });
+                if org {
+                    self.shove_diag(dx, dy);
+                }
+                self.undo.push(Undo::Diag { dx: -dx, dy: -dy, org });
                 self.shock((0..ny).flat_map(|y| (0..nx).filter(move |x| (x + y) % 2 == 0).map(move |x| (x, y))));
             } else if roll < 0.90 {
                 let (dx, dy) = dirs4[self.rng.randrange(4)];
@@ -409,9 +623,13 @@ impl Board {
                 let y0 = self.rng.randrange(ny);
                 let path = self.diag_path(x0, y0, dx, dy);
                 self.cycle_cells(&path, d);
+                if org {
+                    self.cycle_alive(&path, d);
+                }
                 self.undo.push(Undo::Lane {
                     path: path.clone(),
                     d: -d,
+                    org,
                 });
                 self.shock(path);
             } else {
@@ -424,9 +642,13 @@ impl Board {
                 let b = self.perm[y2 * nx + x2];
                 self.perm[y1 * nx + x1] = b;
                 self.perm[y2 * nx + x2] = a;
+                if org {
+                    self.swap_alive((x1, y1), (x2, y2));
+                }
                 self.undo.push(Undo::Swap {
                     a: (x1, y1),
                     b: (x2, y2),
+                    org,
                 });
                 self.shock([(x1, y1), (x2, y2)]);
             }
@@ -449,16 +671,25 @@ impl Board {
         };
         self.shock_cells.clear();
         match kind {
-            Undo::Row { r, d } => {
+            Undo::Row { r, d, org } => {
                 self.slide_row(r, d);
+                if org {
+                    self.shove_row(r, d);
+                }
                 self.shock((0..self.nx).map(|x| (x, r)));
             }
-            Undo::Col { c, d } => {
+            Undo::Col { c, d, org } => {
                 self.slide_col(c, d);
+                if org {
+                    self.shove_col(c, d);
+                }
                 self.shock((0..self.ny).map(|y| (c, y)));
             }
-            Undo::Diag { dx, dy } => {
+            Undo::Diag { dx, dy, org } => {
                 self.slide_diag(dx, dy);
+                if org {
+                    self.shove_diag(dx, dy);
+                }
                 let cells: Vec<(usize, usize)> = (0..self.ny)
                     .flat_map(|y| {
                         (0..self.nx)
@@ -468,11 +699,14 @@ impl Board {
                     .collect();
                 self.shock(cells);
             }
-            Undo::Lane { path, d } => {
+            Undo::Lane { path, d, org } => {
                 self.cycle_cells(&path, d);
+                if org {
+                    self.cycle_alive(&path, d);
+                }
                 self.shock(path);
             }
-            Undo::Swap { a, b } => {
+            Undo::Swap { a, b, org } => {
                 let (x1, y1) = a;
                 let (x2, y2) = b;
                 let nx = self.nx;
@@ -480,6 +714,9 @@ impl Board {
                 let vb = self.perm[y2 * nx + x2];
                 self.perm[y1 * nx + x1] = vb;
                 self.perm[y2 * nx + x2] = va;
+                if org {
+                    self.swap_alive(a, b);
+                }
                 self.shock([a, b]);
             }
         }
@@ -497,13 +734,6 @@ impl Board {
         let lo = (n / 6).max(1);
         let bass = bars[..lo].iter().sum::<f64>() / lo as f64;
         let treble = bars[n * 2 / 3..].iter().sum::<f64>() / (n - n * 2 / 3).max(1) as f64;
-        if treble > 0.55 && bass < 0.35 {
-            self.set_rules(&[2, 3], &[3]);
-        } else if bass > 0.48 {
-            self.set_rules(&[3], &[2, 3]);
-        } else {
-            self.set_rules(&[3, 6], &[2, 3]);
-        }
         let flux = if self.prev_bars.len() == n {
             bars.iter()
                 .zip(&self.prev_bars)
@@ -514,13 +744,25 @@ impl Board {
             0.0
         };
         self.prev_bars = bars.to_vec();
-        let mut injected = self.seed_from_audio(bars, false);
-        self.life_phase += 1;
-        if self.life_phase % 2 == 0 {
-            self.tick_life();
+        let onset = (energy > 0.16 && energy > self.prev_e + 0.042)
+            || (peak > self.prev_peak + 0.09)
+            || (flux > 0.09);
+        self.prev_e = energy * 0.35 + self.prev_e * 0.65;
+        self.prev_peak = peak * 0.35 + self.prev_peak * 0.65;
+        let playing = energy > 0.05;
+
+        // Per-frame buffers: birth flash and death ghosts fade every frame,
+        // not every generation.
+        for f in &mut self.flash {
+            *f = f.saturating_sub(1);
         }
-        let live = self.live_count();
-        let sparse = live < 3.max(nx * ny / 28);
+        for g in &mut self.ghost {
+            *g *= 0.82;
+            if *g < 0.02 {
+                *g = 0.0;
+            }
+        }
+
         self.tick += 1;
         self.step_ripples();
         if self.shock_left > 0 {
@@ -539,25 +781,67 @@ impl Board {
             self.shock_left = 10;
             self.last_fire = self.tick;
         }
-        let onset = (energy > 0.16 && energy > self.prev_e + 0.042)
-            || (peak > self.prev_peak + 0.09)
-            || (flux > 0.09);
-        self.prev_e = energy * 0.35 + self.prev_e * 0.65;
-        self.prev_peak = peak * 0.35 + self.prev_peak * 0.65;
-        let playing = energy > 0.05;
+
+        // Rule hysteresis: a candidate rule only takes over after it has
+        // been wanted for at least ten seconds AND a moment of musical
+        // significance arrives, and the takeover is announced like the wash
+        // crossing is. Creatures need one rule held long enough to exist.
+        let cand = if treble > 0.55 && bass < 0.35 {
+            2
+        } else if treble > 0.35 {
+            1
+        } else {
+            0
+        };
+        if cand != self.rule && self.tick - self.rule_since >= 300 && onset {
+            self.rule = cand;
+            self.rule_since = self.tick;
+            self.set_rules(RULES[cand].0, RULES[cand].1);
+            self.shock_cells = (0..self.ny)
+                .flat_map(|y| (0..self.nx).map(move |x| (x, y)))
+                .collect();
+            self.shock_left = 10;
+            self.add_ripples(&[(self.nx / 2, self.ny / 2)], 1);
+        }
+
+        // Generations run on the music, inside readable limits: a steady
+        // 3.75/s when calm, up to 7.5/s when loud, and every onset pushes
+        // the next generation out immediately.
+        let gen_every: i32 = if energy > 0.22 {
+            4
+        } else if energy > 0.10 {
+            6
+        } else {
+            8
+        };
+        self.gen_acc += if onset { gen_every } else { 1 };
+        if self.gen_acc >= gen_every {
+            self.gen_acc = 0;
+            self.tick_life();
+        }
+
+        // Density governor: creatures are seeded into room to grow, and the
+        // sparse forced-reseed rain is gone. Extinction becomes an event.
+        let live = self.live_count();
+        let crowded = live * 6 > nx * ny;
+        if self.bang_cool > 0 {
+            self.bang_cool -= 1;
+        }
+        if onset && !crowded {
+            self.seed_creature(bars, peak, bass);
+        }
+        let near_dead = live < (nx * ny / 40).max(2);
         let stale = self.tick - self.last_fire;
         let heartbeat = playing && stale > if energy > 0.22 { 90 } else { 135 };
-        if sparse && playing {
-            injected.extend(self.seed_from_audio(bars, true));
-        }
-        if self.cool > 0 {
+        if playing && near_dead && self.bang_cool <= 0 {
+            self.big_bang(bars);
+            self.bang_cool = 60;
+            self.last_fire = self.tick;
+            self.cool = 9;
+        } else if self.cool > 0 {
             self.cool -= 1;
         } else if onset || heartbeat {
             self.slide(bars, bass, treble);
-            if heartbeat && !injected.is_empty() {
-                self.shock(injected.iter().copied());
-                self.add_ripples(&injected, 1);
-            }
             self.last_fire = self.tick;
             self.cool = 9;
         } else if energy < 0.12 && !self.undo.is_empty() && self.rng.chance(0.08) {
@@ -622,9 +906,10 @@ impl Board {
                 }
                 let tile_x = ((bx as usize) / tw).min(nx - 1);
                 let tile_y_c = ((by as usize) / th).min(ny - 1);
-                let (sx, sy) = self.perm[tile_y_c * nx + tile_x];
+                let t = tile_y_c * nx + tile_x;
+                let (sx, sy) = self.perm[t];
                 let pic = self.tile_color(sx, sy);
-                let age = self.alive[tile_y_c * nx + tile_x];
+                let age = self.alive[t];
                 let mut col = if age != 0 {
                     mix(
                         pic,
@@ -634,6 +919,20 @@ impl Board {
                 } else {
                     mix(pic, NIGHT, 0.28)
                 };
+                // Dynamics over paint: newborns flash hot, settled cells
+                // crystallize toward the fill color, and the recently dead
+                // hold a fading ghost of themselves.
+                let cr = self.crystall[t];
+                if cr >= 5 && age != 0 {
+                    col = mix(col, self.wash.fill, (cr as f64 / 10.0).min(0.55));
+                }
+                if age != 0 && self.flash[t] > 0 {
+                    let hot = lerp_ramp(&self.wash.ramp, 0.97);
+                    col = mix(col, hot, 0.85);
+                }
+                if age == 0 && self.ghost[t] > 0.02 {
+                    col = mix(col, self.wash.ghost, (self.ghost[t] * 0.6).min(0.6));
+                }
                 let rip = self.ripple_mix(tile_x, tile_y_c);
                 if rip > 0.0 {
                     col = mix(col, self.wash.fill, 0.5 * rip);
