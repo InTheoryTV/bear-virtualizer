@@ -8,25 +8,24 @@ const BG: Rgb = NIGHT;
 const FG: Rgb = Rgb(222, 242, 203);
 const BORDER: Rgb = Rgb(90, 36, 120);
 
-const LINES: [&str; 18] = [
+const LINES: [&str; 17] = [
     "bear-virtualizer - help",
     "",
-    "This window shows live audio as animation. It plays",
-    "nothing itself - start music in any app and it reacts.",
+    "  H        this card on or off (Ctrl+/ works too)",
+    "  m        next look",
+    "  any key  close the card, then close the window",
     "",
-    "Five looks (modes): bars, campfire, board, tron, mandala.",
-    "The mode is chosen by a file, not by keys, so any",
-    "launcher or keybind on your machine can change it:",
-    "  1. write a mode name to the mode file:",
-    "     ~/.local/state/somafm/virtualizer-mode",
-    "  2. wake this window: kill -USR1 (its pid file),",
-    "     and it re-reads the mode and redraws.",
+    "Music is playing somewhere in the background. This",
+    "window is only the picture: it watches the sound and",
+    "draws. It plays nothing, and closing it never touches",
+    "the music.",
     "",
-    "Keys:",
-    "  Ctrl+/ or h : show or hide this help",
-    "  m           : switch to the next look",
-    "  any key     : close the help, then close the window",
-    "  (closing here never touches your music)",
+    "Five looks: bars, campfire, board, tron, mandala.",
+    "Your launcher picks one by writing its name into a",
+    "small file, ~/.local/state/somafm/virtualizer-mode,",
+    "then telling this window to re-read it. The m key",
+    "writes to that same file, so the launcher and your",
+    "keys always agree on the current look.",
 ];
 
 pub fn draw(frame: &mut Frame, cols: usize, rows: usize) {
