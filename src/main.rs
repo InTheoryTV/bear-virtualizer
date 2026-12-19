@@ -3,6 +3,7 @@ mod board;
 mod campfire;
 mod color;
 mod font;
+mod help;
 mod mandala;
 mod inhibit;
 mod rng;
@@ -18,7 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bars::draw_bars;
 use board::Board;
 use campfire::Campfire;
-use color::{cava_conf, pid_path_rs, read_mode, BARS};
+use color::{cava_conf, next_mode, pid_path_rs, read_mode, write_mode, BARS};
+use help::draw as draw_help;
 use mandala::Mandala;
 use term::{fd_ready, read_key, term_size, Frame, Key, RawTerm};
 use tron::Tron;
@@ -163,6 +165,12 @@ fn run() -> i32 {
     let mut acc: Vec<u8> = Vec::with_capacity(frame_n * 8);
     let mut bars = [0.0f64; BARS];
 
+    let mut help_open = false;
+    // Splash: show the help card for the first seconds so a fresh window
+    // explains itself. Any touched key ends the splash early; the splash
+    // alone can never close the window.
+    let mut splash = true;
+    let boot = std::time::Instant::now();
     let mut exit_code = 0;
     'run: loop {
         if STOP.load(Ordering::Relaxed) {
@@ -173,10 +181,42 @@ fn run() -> i32 {
             frame.clear();
         }
         if fd_ready(0, 0) {
-            match read_key(0) {
-                Key::Close => break,
-                Key::IgnoreCsi | Key::None => {}
+            let key = read_key(0);
+            // Any touched key takes the splash off; it counts as "help is
+            // on screen" while up, so it never eats a window-closing key.
+            let help_visible = help_open || splash;
+            match key {
+                // With help open, any key closes the overlay instead of the
+                // window; the next key then closes the window as usual.
+                Key::Close => {
+                    if help_visible {
+                        help_open = false;
+                        splash = false;
+                    } else {
+                        break;
+                    }
+                }
+                Key::Help => {
+                    if splash {
+                        // h on the splash dismisses it, not opens-then-closes.
+                        splash = false;
+                    } else {
+                        help_open = !help_open;
+                    }
+                }
+                // m cycles the look: persist to the mode file (the same one
+                // launchers and SIGUSR1 use), then take the reload path.
+                Key::Cycle => {
+                    splash = false;
+                    write_mode(next_mode(mode));
+                    MODE_RELOAD.store(true, Ordering::Relaxed);
+                }
+                Key::IgnoreCsi => splash = false,
+                Key::None => {}
             }
+        }
+        if splash && boot.elapsed().as_secs_f64() >= 4.0 {
+            splash = false;
         }
         // cava pushes one raw frame every 1/framerate. Wait for one, then drain
         // whatever else has queued and keep only the newest complete frame.
@@ -251,6 +291,9 @@ fn run() -> i32 {
                 mandala.draw(&mut frame, cols, rows);
             }
             _ => draw_bars(&mut frame, &bars, cols, rows),
+        }
+        if help_open || splash {
+            draw_help(&mut frame, cols, rows);
         }
         let _ = frame.present();
     }
