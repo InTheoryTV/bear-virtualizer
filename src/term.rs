@@ -243,6 +243,24 @@ pub enum Key {
     None,
     Close,
     IgnoreCsi,
+    Help,
+}
+
+/// Which command a keypress buffer means. Split out of `read_key` so it is
+/// testable without a tty.
+pub fn classify(buf: &[u8]) -> Key {
+    if buf.is_empty() {
+        return Key::None;
+    }
+    if buf.starts_with(b"\x1b[") || buf.starts_with(b"\x1bO") {
+        return Key::IgnoreCsi;
+    }
+    // 0x1f is what most Linux terminals (foot included) deliver for Ctrl+/;
+    // Ctrl+? itself sends nothing portable, so plain 'h' is the fallback.
+    if buf[0] == 0x1f || buf[0] == b'h' {
+        return Key::Help;
+    }
+    Key::Close
 }
 
 pub fn read_key(fd: RawFd) -> Key {
@@ -252,10 +270,26 @@ pub fn read_key(fd: RawFd) -> Key {
         return Key::None;
     }
     let n = n as usize;
-    if buf[..n].starts_with(b"\x1b[") || buf[..n].starts_with(b"\x1bO") {
-        Key::IgnoreCsi
-    } else {
-        Key::Close
+    classify(&buf[..n])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_slash_and_h_are_help() {
+        assert!(matches!(classify(&[0x1f]), Key::Help));
+        assert!(matches!(classify(b"h"), Key::Help));
+    }
+
+    #[test]
+    fn escape_sequences_are_ignored_other_keys_close() {
+        assert!(matches!(classify(b"\x1b[A"), Key::IgnoreCsi));
+        assert!(matches!(classify(b"\x1bOP"), Key::IgnoreCsi));
+        assert!(matches!(classify(b"q"), Key::Close));
+        assert!(matches!(classify(b" "), Key::Close));
+        assert!(matches!(classify(b""), Key::None));
     }
 }
 

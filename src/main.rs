@@ -3,6 +3,7 @@ mod board;
 mod campfire;
 mod color;
 mod font;
+mod help;
 mod mandala;
 mod inhibit;
 mod rng;
@@ -19,6 +20,7 @@ use bars::draw_bars;
 use board::Board;
 use campfire::Campfire;
 use color::{cava_conf, pid_path_rs, read_mode, BARS};
+use help::draw as draw_help;
 use mandala::Mandala;
 use term::{fd_ready, read_key, term_size, Frame, Key, RawTerm};
 use tron::Tron;
@@ -163,6 +165,7 @@ fn run() -> i32 {
     let mut acc: Vec<u8> = Vec::with_capacity(frame_n * 8);
     let mut bars = [0.0f64; BARS];
 
+    let mut help_open = false;
     let mut exit_code = 0;
     'run: loop {
         if STOP.load(Ordering::Relaxed) {
@@ -174,7 +177,16 @@ fn run() -> i32 {
         }
         if fd_ready(0, 0) {
             match read_key(0) {
-                Key::Close => break,
+                // With help open, any key closes the overlay instead of the
+                // window; the next key then closes the window as usual.
+                Key::Close => {
+                    if help_open {
+                        help_open = false;
+                    } else {
+                        break;
+                    }
+                }
+                Key::Help => help_open = !help_open,
                 Key::IgnoreCsi | Key::None => {}
             }
         }
@@ -251,6 +263,9 @@ fn run() -> i32 {
                 mandala.draw(&mut frame, cols, rows);
             }
             _ => draw_bars(&mut frame, &bars, cols, rows),
+        }
+        if help_open {
+            draw_help(&mut frame, cols, rows);
         }
         let _ = frame.present();
     }
