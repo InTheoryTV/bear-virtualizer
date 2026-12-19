@@ -244,6 +244,7 @@ pub enum Key {
     Close,
     IgnoreCsi,
     Help,
+    Cycle,
 }
 
 /// Which command a keypress buffer means. Split out of `read_key` so it is
@@ -259,6 +260,9 @@ pub fn classify(buf: &[u8]) -> Key {
     // Ctrl+? itself sends nothing portable, so plain 'h' is the fallback.
     if buf[0] == 0x1f || buf[0] == b'h' {
         return Key::Help;
+    }
+    if buf[0] == b'm' {
+        return Key::Cycle;
     }
     Key::Close
 }
@@ -281,6 +285,7 @@ mod tests {
     fn ctrl_slash_and_h_are_help() {
         assert!(matches!(classify(&[0x1f]), Key::Help));
         assert!(matches!(classify(b"h"), Key::Help));
+        assert!(matches!(classify(b"m"), Key::Cycle));
     }
 
     #[test]

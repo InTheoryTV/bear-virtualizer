@@ -8,7 +8,7 @@ const BG: Rgb = NIGHT;
 const FG: Rgb = Rgb(222, 242, 203);
 const BORDER: Rgb = Rgb(90, 36, 120);
 
-const LINES: [&str; 17] = [
+const LINES: [&str; 18] = [
     "bear-virtualizer - help",
     "",
     "This window shows live audio as animation. It plays",
@@ -24,6 +24,7 @@ const LINES: [&str; 17] = [
     "",
     "Keys:",
     "  Ctrl+/ or h : show or hide this help",
+    "  m           : switch to the next look",
     "  any key     : close the help, then close the window",
     "  (closing here never touches your music)",
 ];

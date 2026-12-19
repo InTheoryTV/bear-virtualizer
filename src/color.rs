@@ -238,6 +238,39 @@ fn dirs_state() -> PathBuf {
     PathBuf::from(home).join(".local/state/somafm")
 }
 
+/// Modes in cycle order. Keep in sync with the help overlay copy.
+pub const MODES: [&str; 5] = ["bars", "campfire", "board", "tron", "mandala"];
+
+/// Next mode after `cur`, wrapping around. Unknown names restart at bars.
+pub fn next_mode(cur: &str) -> &'static str {
+    MODES
+        .iter()
+        .position(|m| *m == cur)
+        .map_or(MODES[0], |i| MODES[(i + 1) % MODES.len()])
+}
+
+#[cfg(test)]
+mod cycle_tests {
+    use super::{next_mode, MODES};
+
+    #[test]
+    fn cycling_visits_every_mode_once_then_repeats() {
+        let mut seen = Vec::new();
+        let mut m = "bars";
+        for _ in 0..MODES.len() {
+            m = next_mode(m);
+            seen.push(m);
+        }
+        assert_eq!(seen, vec!["campfire", "board", "tron", "mandala", "bars"]);
+        assert_eq!(next_mode("nonsense"), "bars");
+    }
+}
+
+/// Persist the mode so launchers and `kill -USR1` readers stay in sync.
+pub fn write_mode(mode: &str) {
+    let _ = fs::write(mode_path(), format!("{mode}\n"));
+}
+
 pub fn read_mode() -> &'static str {
     match fs::read_to_string(mode_path()) {
         Ok(s) => match s.trim() {
