@@ -8,15 +8,24 @@ const BG: Rgb = NIGHT;
 const FG: Rgb = Rgb(222, 242, 203);
 const BORDER: Rgb = Rgb(90, 36, 120);
 
-const LINES: [&str; 8] = [
-    "bear-virtualizer-rs - help",
+const LINES: [&str; 17] = [
+    "bear-virtualizer - help",
     "",
-    "modes: bars  campfire  board  tron  mandala",
-    "cycle modes from anywhere:",
-    "  write a mode to ~/.local/state/somafm/virtualizer-mode",
-    "  then: kill -USR1 $(cat ~/.local/state/somafm/virtualizer-rs.pid)",
+    "This window shows live audio as animation. It plays",
+    "nothing itself - start music in any app and it reacts.",
     "",
-    "any key: close this help - any key again: close window",
+    "Five looks (modes): bars, campfire, board, tron, mandala.",
+    "The mode is chosen by a file, not by keys, so any",
+    "launcher or keybind on your machine can change it:",
+    "  1. write a mode name to the mode file:",
+    "     ~/.local/state/somafm/virtualizer-mode",
+    "  2. wake this window: kill -USR1 (its pid file),",
+    "     and it re-reads the mode and redraws.",
+    "",
+    "Keys:",
+    "  Ctrl+/ or h : show or hide this help",
+    "  any key     : close the help, then close the window",
+    "  (closing here never touches your music)",
 ];
 
 pub fn draw(frame: &mut Frame, cols: usize, rows: usize) {
