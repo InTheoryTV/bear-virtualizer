@@ -7,6 +7,9 @@ How to make the visualizer cheaper, and how to tell whether you did.
 The viz process is not the expensive part. Before any of this, at 100x36 in a
 real foot window with the frame source running:
 
+Beams was removed on 2026-12-17. The beams rows are from before that, and the
+five-mode total further down includes them.
+
     bars       viz 0.6%   foot 20.2%
     board      viz 1.8%   foot 23.3%
     campfire   viz 1.1%   foot 19.8%
@@ -53,15 +56,20 @@ pty traffic per frame, all five modes summed: 107.6 KB -> 28.8 KB (-73%).
 ## Campfire is the one left
 
 Fire changes in about 81% of cells every frame by construction, so a diff finds
-nothing to skip. Quantizing the heat collapses it (`BEAR_VIZ_FIRE_LEVELS`, a
-temporary knob in `color.rs::fire_color`, 0 = current continuous look):
+nothing to skip. A temporary knob, `BEAR_VIZ_FIRE_LEVELS`, quantized that heat
+onto a short palette. The knob is gone. Continuous fire is the look that ships.
+The table is the measurement that decided it (0 is continuous):
 
-| heat levels | 8 | 10 | 14 | 24 | 0 (today) |
+| heat levels | 8 | 10 | 14 | 24 | 0 (continuous) |
 | --- | --- | --- | --- | --- | --- |
 | pty bytes | -74% | -69% | -60% | -45% | — |
 
-That is a look decision, not a performance one: it puts the fire on a palette
-ramp like the classic ASCII fire demos. Judge it with `versus.sh`, below.
+Quantizing puts the flame on a palette ramp like the classic ASCII fire demos.
+At terminal cell size it posterizes into flat blocks with hard edges. The
+diffed `present()` had already taken campfire's foot CPU from about 19.5% to
+5.8%, and the look was worth more than the remaining traffic. The knob is in
+git history (`518ff7c`) if someone wants to revisit it. Compare looks with
+`versus.sh`, below.
 
 ## Tools
 
