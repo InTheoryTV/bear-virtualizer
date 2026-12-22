@@ -2,7 +2,8 @@
 name = "bear-virtualizer-rs"
 version = "0.1.0"
 edition = "2021"
-description = "Bear Radio terminal visualizer: cava bars to a diffed ANSI frame."
+description = "Terminal audio visualizer for Omarchy. Reads PipeWire through cava and draws bars, campfire, board, tron, or mandala."
+license = "MIT"
 
 [dependencies]
 libc = "0.2"

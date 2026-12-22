@@ -1,7 +1,7 @@
 # bear-virtualizer-rs
 
-A terminal audio visualizer in Rust. It reads live audio through cava
-(PipeWire), draws one of five modes into the terminal cell grid at 30 fps,
+A terminal audio visualizer in Rust for Omarchy. It reads live audio through
+cava (PipeWire), draws one of five modes into the terminal cell grid at 30 fps,
 and writes only the cells that actually changed.
 
 ## What it is
@@ -16,51 +16,80 @@ cava (PipeWire -> 36 raw 16-bit bars, 30 fps)  ->  step(bars)  ->  draw(frame)  
 emits only the runs that changed, with colour state tracked across the whole
 frame. Modes draw into a `Frame` and never talk to the terminal.
 
-Modes: `bars`, `campfire`, `board`, `tron`, `mandala`.
+Modes, in cycle order: `bars`, `campfire`, `board`, `tron`, `mandala`, then
+back to `bars`. If `virtualizer-mode` is missing or names anything else, the
+window starts on `bars`.
+
+The visualizer plays nothing. Closing it leaves the music running.
 
 ## Requirements
 
 - Linux with PipeWire (cava's raw output is the audio source)
-- `cava` on `PATH`
+- `cava` on `PATH`, built with the PipeWire input
 - A truecolor terminal (anything handling `CSI 38;2` / `48;2`; the bench
   numbers below were measured on foot)
 
-The visualizer never produces or intercepts audio itself — play music in
-whatever app you like, and PipeWire gives cava whatever is playing.
+On Omarchy, launch it inside foot. A bare `exec` of the binary has no
+terminal, so it prints a tty error and exits.
 
-## Controls and keybindings
-
-Keybindings differ per machine, so the program keeps its own interface small
-and scriptable instead of assuming a window manager.
-
-**Inside the window:** any key closes it (escape sequences like the arrow
-keys are ignored). Nothing else to learn.
-
-**From anywhere (the portable protocol):** mode changes are a file plus a
-signal, so a binding on *any* desktop, window manager, or tmux can drive it:
+## Run
 
 ```bash
-# pick a mode
-printf 'campfire' > ~/.local/state/somafm/virtualizer-mode
-# tell the running instance to re-read it
+cargo build --release
+install -m 0755 target/release/bear-virtualizer-rs ~/.local/bin/
+foot --app-id=bear-virtualizer --title=Virtualizer -e bear-virtualizer-rs
+```
+
+The app-id `bear-virtualizer` is the window class Omarchy already uses for
+this tile.
+
+Launch the binary itself. A wrapper that runs `omarchy-shell idle enable` or
+`idle disable` on exit deletes the stay-awake toggle in
+`~/.local/state/omarchy/indicators/stay-awake`. The process holds its own
+`org.freedesktop.ScreenSaver` inhibit under the name Bear Radio, released
+when the process exits. If the session bus is unavailable, the window still
+runs and the idle settings stay as they were.
+
+Hyprland binding:
+
+```ini
+bind = $mainMod SHIFT, V, exec, foot --app-id=bear-virtualizer --title=Virtualizer -e bear-virtualizer-rs
+```
+
+## Controls
+
+For the first 4 seconds the help card is on screen. A key during that splash
+dismisses the card and leaves the window open. `m` during the splash also
+moves to the next mode.
+
+After the splash:
+
+| key | action |
+| --- | --- |
+| `h` or Ctrl+/ | toggle the help card |
+| `m` | write the next mode and reload it |
+| any other key | close the window, or close the card if it is open |
+| arrows and other escape sequences | ignored |
+
+Shift+H is an ordinary key. It does not toggle the card.
+
+The card is 64 columns by 19 rows. A narrower tile clips the lines.
+
+A second launch, while the pid file names a live process, prints one line and
+waits for Enter. It does not take the alt screen or replace the pid file.
+
+## Changing the mode from outside
+
+`SIGUSR1` re-reads `virtualizer-mode`. It does not cycle. Write the mode
+name, then signal the pid:
+
+```bash
+printf 'campfire\n' > ~/.local/state/somafm/virtualizer-mode
 kill -USR1 "$(cat ~/.local/state/somafm/virtualizer-rs.pid)"
 ```
 
-Examples — pick your own keys, these are just bindings on three setups:
-
-```ini
-# Hyprland (hyprland.conf)
-bind = $mainMod SHIFT, V, exec, bear-virtualizer-rs
-bind = $mainMod, N, exec, printf 'campfire' > ~/.local/state/somafm/virtualizer-mode && kill -USR1 "$(cat ~/.local/state/somafm/virtualizer-rs.pid)"
-```
-
-```bash
-# GNOME / KDE: add the same two shell lines as custom keyboard shortcuts.
-# tmux:  bind-key v new-window bear-virtualizer-rs
-```
-
-While the pid file names a live instance, a second launch prints one line
-and exits without touching the terminal or the pid file.
+`m` writes that same file, so a launcher and the key stay on the same mode.
+Accepted names are `bars`, `campfire`, `board`, `tron`, and `mandala`.
 
 ## State
 
@@ -68,30 +97,17 @@ All state lives under `~/.local/state/somafm/` (`$HOME`):
 
 | file | what |
 | --- | --- |
-| `virtualizer-mode` | which mode is active; `SIGUSR1` re-reads it |
-| `station`, `song`, `source` | optional title-card text, written by your stream/launcher scripts |
-| `virtualizer-rs.pid` | written at start; send `SIGUSR1` here to cycle modes |
+| `virtualizer-mode` | mode name; `SIGUSR1` re-reads it |
+| `virtualizer-rs.pid` | pid of the live instance |
 
 The generated cava config goes to `$XDG_RUNTIME_DIR/bear-virtualizer-rs-cava.conf`
-so it cannot collide with a user cava config.
-
-While it runs, the binary holds an `org.freedesktop.ScreenSaver` inhibit
-(best effort, released automatically when it exits), so a visualizer window
-won't fight your idle settings or leave them changed afterward.
-
-## Build
-
-```bash
-cargo build --release      # -> target/release/bear-virtualizer-rs
-```
+(or `/tmp` when `XDG_RUNTIME_DIR` is unset) so it cannot collide with a user
+cava config.
 
 ## Performance
 
-`bench/` is the reason anything here is fast. Short version: the expensive
-process was never the visualizer, it was **foot** parsing 24 KB of escape
-codes per frame that repainted pixels which had not moved. Real foot window,
-real stream, before → after: bars 20.2 → 1.5%, board 23.2 → 6.8%, campfire
-19.2 → 6.2%, tron 19.5 → 5.2% CPU. Read
+`bench/` is the reason anything here is fast. The expensive process was foot
+parsing a full-grid repaint of cells that had not moved. Read
 [`bench/README.md`](bench/README.md) before changing the encoder.
 
 ```bash
@@ -102,4 +118,8 @@ bench/versus.sh campfire <binA> <binB>          # side by side, real audio
 ```
 
 `bench/bin/cava` is a deterministic stub, so benching is silent and
-reproducible; `BEAR_VIZ_SEED=<n>` pins the visual RNG.
+reproducible. `BEAR_VIZ_SEED=<n>` pins the visual RNG.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
