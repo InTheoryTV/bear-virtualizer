@@ -26,8 +26,9 @@ The visualizer plays nothing. Closing it leaves the music running.
 
 - Linux with PipeWire (cava's raw output is the audio source)
 - `cava` on `PATH`, built with the PipeWire input
-- A truecolor terminal (anything handling `CSI 38;2` / `48;2`; the bench
-  numbers below were measured on foot)
+- A truecolor terminal (anything handling `CSI 38;2` / `48;2`). The
+  measurements were taken on foot; the figures are in
+  [`bench/README.md`](bench/README.md)
 
 On Omarchy, launch it inside foot. A bare `exec` of the binary has no
 terminal, so it prints a tty error and exits.
@@ -40,8 +41,8 @@ install -m 0755 target/release/bear-virtualizer-rs ~/.local/bin/
 foot --app-id=bear-virtualizer --title=Virtualizer -e bear-virtualizer-rs
 ```
 
-The app-id `bear-virtualizer` is the window class Omarchy already uses for
-this tile.
+The app-id `bear-virtualizer` is the window class to match. Bear Radio's
+launcher uses that same class.
 
 Launch the binary itself. A wrapper that runs `omarchy-shell idle enable` or
 `idle disable` on exit deletes the stay-awake toggle in
@@ -66,12 +67,10 @@ After the splash:
 
 | key | action |
 | --- | --- |
-| `h` or Ctrl+/ | toggle the help card |
+| `h`, `H`, or Ctrl+/ | toggle the help card |
 | `m` | write the next mode and reload it |
 | any other key | close the window, or close the card if it is open |
 | arrows and other escape sequences | ignored |
-
-Shift+H is an ordinary key. It does not toggle the card.
 
 The card is 64 columns by 19 rows. A narrower tile clips the lines.
 

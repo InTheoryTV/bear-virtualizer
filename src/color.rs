@@ -23,7 +23,6 @@ pub const SPARK_POP: Rgb = Rgb(220, 28, 22);
 pub const BARS_BG: Rgb = Rgb(8, 10, 12);
 pub const MAGENTA_GRID: Rgb = Rgb(199, 80, 180);
 
-pub const JUNK: &[u8] = b"#$%&*+/=?@\\^";
 pub const SPARK_POPS: &[char] = &['+', 'x', '·', '°', 'o', '✦', '`', '✶'];
 
 pub const RAMP: [Rgb; 9] = [

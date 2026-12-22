@@ -4,12 +4,13 @@
 A single screenshot of a fire is one instant of a chaotic sim, so two windows
 never look comparable frame to frame. This shoots the same window repeatedly and
 reports the share of pixels above three grey levels, which is the honest way to
-ask "did the quantization dim or blow out the fire".
+ask whether a build dimmed or blew out the fire. The old heat-level knobs
+are gone; continuous fire is the look.
 
-  bench/bright.py target/release/bear-virtualizer-rs --env BEAR_VIZ_FIRE_LEVELS=12 \
-      --env BEAR_VIZ_FIRE_FLOOR=1
+  bench/bright.py target/release/bear-virtualizer-rs
 
---env is repeatable. Uses the stubbed cava, so every variant sees identical
+--env is repeatable, for a variable the binary still reads such as
+BEAR_VIZ_SEED. Uses the stubbed cava, so every variant sees identical
 audio. Run it once per variant and compare the rows.
 """
 from __future__ import annotations

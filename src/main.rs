@@ -2,7 +2,6 @@ mod bars;
 mod board;
 mod campfire;
 mod color;
-mod font;
 mod help;
 mod mandala;
 mod inhibit;

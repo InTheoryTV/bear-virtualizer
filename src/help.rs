@@ -11,7 +11,7 @@ const BORDER: Rgb = Rgb(90, 36, 120);
 const LINES: [&str; 17] = [
     "bear-virtualizer - help",
     "",
-    "  H        this card on or off (Ctrl+/ works too)",
+    "  h        this card on or off (Ctrl+/ works too)",
     "  m        next look",
     "  any key  close the card, then close the window",
     "",

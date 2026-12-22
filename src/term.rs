@@ -257,8 +257,8 @@ pub fn classify(buf: &[u8]) -> Key {
         return Key::IgnoreCsi;
     }
     // 0x1f is what most Linux terminals (foot included) deliver for Ctrl+/;
-    // Ctrl+? itself sends nothing portable, so plain 'h' is the fallback.
-    if buf[0] == 0x1f || buf[0] == b'h' {
+    // Ctrl+? itself sends nothing portable, so h and H are the fallback.
+    if buf[0] == 0x1f || buf[0] == b'h' || buf[0] == b'H' {
         return Key::Help;
     }
     if buf[0] == b'm' {
@@ -285,6 +285,7 @@ mod tests {
     fn ctrl_slash_and_h_are_help() {
         assert!(matches!(classify(&[0x1f]), Key::Help));
         assert!(matches!(classify(b"h"), Key::Help));
+        assert!(matches!(classify(b"H"), Key::Help));
         assert!(matches!(classify(b"m"), Key::Cycle));
     }
 

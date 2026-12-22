@@ -3,10 +3,10 @@
 #
 #   bench/versus.sh <mode> <binaryA> <binaryB> [envB]
 #
-# Example - current build on the left, 12 heat levels on the right:
+# Example - current build on the left, an older binary on the right:
 #
 #   bench/versus.sh campfire target/release/bear-virtualizer-rs \
-#       target/release/bear-virtualizer-rs "BEAR_VIZ_FIRE_LEVELS=12"
+#       bench/binaries/older
 #
 # Start Bear Radio first (Super+Alt+R) - this uses the real cava.
 #

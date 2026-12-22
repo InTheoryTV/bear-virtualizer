@@ -9,11 +9,11 @@ This opens a foot window (throwaway HOME, stub cava, so it is silent and the
 same frames come out every time), grabs the window with grim at each --at time,
 and closes it.
 
-  bench/capture.py target/release/bear-virtualizer-rs beams shots/new \
+  bench/capture.py target/release/bear-virtualizer-rs mandala shots/new \
       --at 4,9,16
 
-Writes shots/new-beams-4s.png and so on. Compare against
-bench/binaries/baseline-94a1523 for the same mode by eye: the frame content is
+Writes shots/new-mandala-4s.png and so on. Compare against an older binary
+kept under bench/binaries/ for the same mode by eye: the frame content is
 seeded, so it will not be pixel-identical to the old build; you are looking for
 garbled text, ghost cells, and colours that went wrong, not for equality.
 """
